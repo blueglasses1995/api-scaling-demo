@@ -1,0 +1,130 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: recommendation-service
+  namespace: netflix-like
+spec:
+  replicas: 100
+  selector:
+    matchLabels:
+      app: recommendation-service
+  template:
+    metadata:
+      labels:
+        app: recommendation-service
+    spec:
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            podAffinityTerm:
+              labelSelector:
+                matchExpressions:
+                - key: app
+                  operator: In
+                  values:
+                  - recommendation-service
+              topologyKey: kubernetes.io/hostname
+      containers:
+      - name: recommendation-service
+        image: netflix-like/recommendation-service:latest
+        ports:
+        - containerPort: 8083
+        envFrom:
+        - configMapRef:
+            name: netflix-config
+        env:
+        - name: ML_MODEL_PATH
+          value: "/models/recommendation-model"
+        - name: FEATURE_STORE_ENABLED
+          value: "true"
+        - name: ONLINE_LEARNING_ENABLED
+          value: "true"
+        volumeMounts:
+        - name: model-storage
+          mountPath: /models
+        resources:
+          requests:
+            cpu: 4000m
+            memory: 16Gi
+            # GPUリソース（オプション）
+            # nvidia.com/gpu: 1
+          limits:
+            cpu: 8000m
+            memory: 32Gi
+            # nvidia.com/gpu: 1
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8083
+          initialDelaySeconds: 60
+          periodSeconds: 15
+        readinessProbe:
+          httpGet:
+            path: /ready
+            port: 8083
+          initialDelaySeconds: 30
+          periodSeconds: 10
+      volumes:
+      - name: model-storage
+        persistentVolumeClaim:
+          claimName: ml-model-pvc
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: recommendation-service
+  namespace: netflix-like
+spec:
+  selector:
+    app: recommendation-service
+  ports:
+  - port: 8083
+    targetPort: 8083
+  type: ClusterIP
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: recommendation-service-hpa
+  namespace: netflix-like
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: recommendation-service
+  minReplicas: 100
+  maxReplicas: 500
+  metrics:
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: Utilization
+        averageUtilization: 75
+  - type: Resource
+    resource:
+      name: memory
+      target:
+        type: Utilization
+        averageUtilization: 80
+  - type: Pods
+    pods:
+      metric:
+        name: inference_latency_ms
+      target:
+        type: AverageValue
+        averageValue: "100"
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ml-model-pvc
+  namespace: netflix-like
+spec:
+  accessModes:
+  - ReadOnlyMany
+  storageClassName: fast-ssd
+  resources:
+    requests:
+      storage: 500Gi

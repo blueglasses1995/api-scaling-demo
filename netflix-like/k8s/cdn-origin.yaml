@@ -1,0 +1,126 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cdn-origin
+  namespace: netflix-like
+spec:
+  replicas: 100
+  selector:
+    matchLabels:
+      app: cdn-origin
+  template:
+    metadata:
+      labels:
+        app: cdn-origin
+    spec:
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            podAffinityTerm:
+              labelSelector:
+                matchExpressions:
+                - key: app
+                  operator: In
+                  values:
+                  - cdn-origin
+              topologyKey: kubernetes.io/hostname
+      containers:
+      - name: cdn-origin
+        image: nginx:alpine
+        ports:
+        - containerPort: 80
+        volumeMounts:
+        - name: nginx-config
+          mountPath: /etc/nginx/nginx.conf
+          subPath: nginx.conf
+        - name: cache-volume
+          mountPath: /var/cache/nginx
+        resources:
+          requests:
+            cpu: 2000m
+            memory: 4Gi
+          limits:
+            cpu: 4000m
+            memory: 8Gi
+      volumes:
+      - name: nginx-config
+        configMap:
+          name: cdn-origin-config
+      - name: cache-volume
+        emptyDir:
+          sizeLimit: 100Gi
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cdn-origin-config
+  namespace: netflix-like
+data:
+  nginx.conf: |
+    worker_processes auto;
+    events {
+      worker_connections 10000;
+      use epoll;
+    }
+    http {
+      proxy_cache_path /var/cache/nginx levels=1:2 keys_zone=video_cache:100m max_size=50g inactive=30d use_temp_path=off;
+
+      upstream video_storage {
+        least_conn;
+        keepalive 1000;
+        server video-streaming-service.netflix-like.svc.cluster.local:8081;
+      }
+
+      server {
+        listen 80;
+
+        location /video/ {
+          proxy_pass http://video_storage;
+          proxy_cache video_cache;
+          proxy_cache_valid 200 30d;
+          proxy_cache_use_stale error timeout http_500 http_502 http_503 http_504;
+          proxy_cache_lock on;
+          proxy_cache_revalidate on;
+          add_header X-Cache-Status $upstream_cache_status;
+
+          # レンジリクエスト対応
+          proxy_http_version 1.1;
+          proxy_set_header Range $http_range;
+          proxy_set_header If-Range $http_if_range;
+        }
+      }
+    }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: cdn-origin-service
+  namespace: netflix-like
+spec:
+  selector:
+    app: cdn-origin
+  ports:
+  - port: 80
+    targetPort: 80
+  type: LoadBalancer
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: cdn-origin-hpa
+  namespace: netflix-like
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: cdn-origin
+  minReplicas: 100
+  maxReplicas: 1000
+  metrics:
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: Utilization
+        averageUtilization: 70

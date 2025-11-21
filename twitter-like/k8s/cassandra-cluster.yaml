@@ -1,0 +1,104 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: cassandra
+  namespace: twitter-like
+spec:
+  serviceName: cassandra-service
+  replicas: 12
+  selector:
+    matchLabels:
+      app: cassandra
+  template:
+    metadata:
+      labels:
+        app: cassandra
+    spec:
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+          - labelSelector:
+              matchExpressions:
+              - key: app
+                operator: In
+                values:
+                - cassandra
+            topologyKey: kubernetes.io/hostname
+      terminationGracePeriodSeconds: 1800
+      containers:
+      - name: cassandra
+        image: cassandra:4.1
+        ports:
+        - containerPort: 7000
+          name: intra-node
+        - containerPort: 7001
+          name: tls-intra-node
+        - containerPort: 7199
+          name: jmx
+        - containerPort: 9042
+          name: cql
+        env:
+        - name: CASSANDRA_SEEDS
+          value: "cassandra-0.cassandra-service.twitter-like.svc.cluster.local,cassandra-1.cassandra-service.twitter-like.svc.cluster.local"
+        - name: MAX_HEAP_SIZE
+          value: "16G"
+        - name: HEAP_NEWSIZE
+          value: "4G"
+        - name: CASSANDRA_CLUSTER_NAME
+          value: "TwitterLikeCluster"
+        - name: CASSANDRA_DC
+          value: "DC1"
+        - name: CASSANDRA_RACK
+          value: "Rack1"
+        - name: CASSANDRA_ENDPOINT_SNITCH
+          value: "GossipingPropertyFileSnitch"
+        volumeMounts:
+        - name: cassandra-data
+          mountPath: /var/lib/cassandra
+        resources:
+          requests:
+            cpu: 4000m
+            memory: 24Gi
+          limits:
+            cpu: 8000m
+            memory: 32Gi
+        livenessProbe:
+          exec:
+            command:
+            - /bin/bash
+            - -c
+            - "nodetool status"
+          initialDelaySeconds: 90
+          periodSeconds: 30
+        readinessProbe:
+          exec:
+            command:
+            - /bin/bash
+            - -c
+            - "nodetool status | grep -E '^UN\\s+${POD_IP}'"
+          initialDelaySeconds: 60
+          periodSeconds: 10
+  volumeClaimTemplates:
+  - metadata:
+      name: cassandra-data
+    spec:
+      accessModes: ["ReadWriteOnce"]
+      storageClassName: fast-ssd
+      resources:
+        requests:
+          storage: 2Ti
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: cassandra-service
+  namespace: twitter-like
+spec:
+  clusterIP: None
+  selector:
+    app: cassandra
+  ports:
+  - name: cql
+    port: 9042
+  - name: jmx
+    port: 7199

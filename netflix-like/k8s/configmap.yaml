@@ -1,0 +1,28 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: netflix-config
+  namespace: netflix-like
+data:
+  # CDN設定
+  CDN_PROVIDER: "multi-cdn"
+  PRIMARY_CDN: "cloudfront"
+  SECONDARY_CDN: "fastly"
+
+  # ビデオエンコーディング設定
+  VIDEO_QUALITIES: "240p,360p,480p,720p,1080p,4k"
+  ADAPTIVE_BITRATE: "true"
+  ENCODING_FORMAT: "h264,h265,av1"
+
+  # データベース設定
+  DB_READ_REPLICAS: "10"
+  CACHE_TTL_METADATA: "3600"
+  CACHE_TTL_USER_PROFILE: "1800"
+
+  # ストレージ設定
+  VIDEO_STORAGE_BUCKET: "s3://netflix-video-content"
+  THUMBNAIL_STORAGE_BUCKET: "s3://netflix-thumbnails"
+
+  # レコメンデーション設定
+  RECOMMENDATION_MODEL_VERSION: "v3.2"
+  PERSONALIZATION_ENABLED: "true"

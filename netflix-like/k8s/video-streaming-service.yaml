@@ -1,0 +1,126 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: video-streaming-service
+  namespace: netflix-like
+spec:
+  replicas: 500
+  selector:
+    matchLabels:
+      app: video-streaming-service
+  template:
+    metadata:
+      labels:
+        app: video-streaming-service
+    spec:
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            podAffinityTerm:
+              labelSelector:
+                matchExpressions:
+                - key: app
+                  operator: In
+                  values:
+                  - video-streaming-service
+              topologyKey: kubernetes.io/hostname
+      containers:
+      - name: video-streaming
+        image: netflix-like/video-streaming:latest
+        ports:
+        - containerPort: 8081
+        envFrom:
+        - configMapRef:
+            name: netflix-config
+        env:
+        - name: CHUNK_SIZE
+          value: "10485760" # 10MB
+        - name: BUFFER_SIZE
+          value: "104857600" # 100MB
+        - name: ENABLE_EDGE_CACHING
+          value: "true"
+        resources:
+          requests:
+            cpu: 2000m
+            memory: 4Gi
+            # ネットワーク帯域幅を重視
+          limits:
+            cpu: 4000m
+            memory: 8Gi
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8081
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /ready
+            port: 8081
+          initialDelaySeconds: 10
+          periodSeconds: 5
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: video-streaming-service
+  namespace: netflix-like
+spec:
+  selector:
+    app: video-streaming-service
+  ports:
+  - port: 8081
+    targetPort: 8081
+  type: ClusterIP
+  sessionAffinity: ClientIP
+  sessionAffinityConfig:
+    clientIP:
+      timeoutSeconds: 10800 # 3時間
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: video-streaming-hpa
+  namespace: netflix-like
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: video-streaming-service
+  minReplicas: 500
+  maxReplicas: 10000
+  metrics:
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: Utilization
+        averageUtilization: 60
+  - type: Resource
+    resource:
+      name: memory
+      target:
+        type: Utilization
+        averageUtilization: 70
+  # カスタムメトリクス: 同時ストリーム数
+  - type: Pods
+    pods:
+      metric:
+        name: concurrent_streams
+      target:
+        type: AverageValue
+        averageValue: "100"
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 30
+      policies:
+      - type: Percent
+        value: 100
+        periodSeconds: 30
+    scaleDown:
+      stabilizationWindowSeconds: 600
+      policies:
+      - type: Percent
+        value: 5
+        periodSeconds: 60

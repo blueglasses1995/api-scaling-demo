@@ -1,0 +1,82 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: encoding-worker
+  namespace: netflix-like
+spec:
+  replicas: 50
+  selector:
+    matchLabels:
+      app: encoding-worker
+  template:
+    metadata:
+      labels:
+        app: encoding-worker
+    spec:
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            podAffinityTerm:
+              labelSelector:
+                matchExpressions:
+                - key: app
+                  operator: In
+                  values:
+                  - encoding-worker
+              topologyKey: kubernetes.io/hostname
+      containers:
+      - name: encoding-worker
+        image: netflix-like/encoding-worker:latest
+        envFrom:
+        - configMapRef:
+            name: netflix-config
+        env:
+        - name: ENCODER_TYPE
+          value: "ffmpeg"
+        - name: PARALLEL_JOBS
+          value: "4"
+        - name: PRIORITY_QUEUE_ENABLED
+          value: "true"
+        resources:
+          requests:
+            cpu: 8000m
+            memory: 32Gi
+          limits:
+            cpu: 16000m
+            memory: 64Gi
+        livenessProbe:
+          exec:
+            command:
+            - /bin/sh
+            - -c
+            - "ps aux | grep encoding-worker | grep -v grep"
+          initialDelaySeconds: 30
+          periodSeconds: 30
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: encoding-worker-hpa
+  namespace: netflix-like
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: encoding-worker
+  minReplicas: 50
+  maxReplicas: 500
+  metrics:
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: Utilization
+        averageUtilization: 85
+  - type: Pods
+    pods:
+      metric:
+        name: encoding_queue_depth
+      target:
+        type: AverageValue
+        averageValue: "10"

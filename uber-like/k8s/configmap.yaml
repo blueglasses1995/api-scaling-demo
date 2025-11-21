@@ -1,0 +1,28 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: uber-config
+  namespace: uber-like
+data:
+  # 地理空間設定
+  GEOSPATIAL_INDEX: "geohash"
+  GEOHASH_PRECISION: "7"
+  MAX_SEARCH_RADIUS_KM: "5"
+
+  # マッチング設定
+  MATCHING_ALGORITHM: "proximity-based"
+  MATCHING_TIMEOUT_SECONDS: "30"
+  SURGE_PRICING_ENABLED: "true"
+
+  # データベース設定
+  PRIMARY_DB: "postgres"
+  CACHE_DB: "redis"
+  GEOSPATIAL_DB: "redis-geo"
+
+  # リアルタイム通信
+  WEBSOCKET_ENABLED: "true"
+  PUSH_NOTIFICATION_ENABLED: "true"
+
+  # 分散トレーシング
+  TRACING_ENABLED: "true"
+  TRACING_SAMPLE_RATE: "0.1"

@@ -1,0 +1,86 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fanout-worker
+  namespace: twitter-like
+spec:
+  replicas: 200
+  selector:
+    matchLabels:
+      app: fanout-worker
+  template:
+    metadata:
+      labels:
+        app: fanout-worker
+    spec:
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            podAffinityTerm:
+              labelSelector:
+                matchExpressions:
+                - key: app
+                  operator: In
+                  values:
+                  - fanout-worker
+              topologyKey: kubernetes.io/hostname
+      containers:
+      - name: fanout-worker
+        image: twitter-like/fanout-worker:latest
+        envFrom:
+        - configMapRef:
+            name: twitter-config
+        env:
+        - name: WORKER_TYPE
+          value: "fanout"
+        - name: KAFKA_CONSUMER_GROUP
+          value: "fanout-worker-group"
+        - name: KAFKA_TOPIC
+          value: "tweet-events"
+        - name: BATCH_SIZE
+          value: "1000"
+        - name: BATCH_TIMEOUT
+          value: "100ms"
+        resources:
+          requests:
+            cpu: 1000m
+            memory: 2Gi
+          limits:
+            cpu: 4000m
+            memory: 8Gi
+        livenessProbe:
+          exec:
+            command:
+            - /bin/sh
+            - -c
+            - "ps aux | grep fanout-worker | grep -v grep"
+          initialDelaySeconds: 30
+          periodSeconds: 10
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: fanout-worker-hpa
+  namespace: twitter-like
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: fanout-worker
+  minReplicas: 200
+  maxReplicas: 2000
+  metrics:
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: Utilization
+        averageUtilization: 80
+  - type: Pods
+    pods:
+      metric:
+        name: kafka_consumer_lag
+      target:
+        type: AverageValue
+        averageValue: "10000"

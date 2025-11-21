@@ -1,0 +1,22 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: twitter-config
+  namespace: twitter-like
+data:
+  # データベース設定
+  DB_HOST: "cassandra-service.twitter-like.svc.cluster.local"
+  DB_PORT: "9042"
+
+  # Redis設定
+  REDIS_HOST: "redis-service.twitter-like.svc.cluster.local"
+  REDIS_PORT: "6379"
+
+  # Kafka設定
+  KAFKA_BROKERS: "kafka-0.kafka-service.twitter-like.svc.cluster.local:9092,kafka-1.kafka-service.twitter-like.svc.cluster.local:9092,kafka-2.kafka-service.twitter-like.svc.cluster.local:9092"
+
+  # アプリケーション設定
+  MAX_TWEET_LENGTH: "280"
+  TIMELINE_PAGE_SIZE: "50"
+  FANOUT_STRATEGY: "hybrid" # write, read, hybrid
+  CELEBRITY_THRESHOLD: "1000000" # 100万フォロワー以上はセレブリティとして扱う
